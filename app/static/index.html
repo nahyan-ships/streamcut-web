@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StreamCut: Go live. Get clips.</title>
+  <meta name="description" content="StreamCut turns live streams and uploaded videos into captioned 9:16 vertical clips." />
+  <link rel="icon" type="image/png" href="/favicon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+  <style type="text/tailwindcss">
+    @theme {
+      --color-brand: #ff8a2a;
+      --color-brand-deep: #c2570c;
+      --color-brand-soft: #fff1e6;
+      --color-ink: #24160f;
+      --color-ink-soft: #1f1512;
+      --color-muted: #8a7d75;
+      --color-line: #efe6e0;
+      --color-live: #e5322d;
+      --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    }
+    @layer base {
+      body { @apply bg-white text-ink antialiased; }
+      html { scroll-behavior: smooth; }
+    }
+  </style>
+</head>
+<body>
+  <div id="landing"></div>
+  <div id="dashboard" hidden></div>
+
+  <dialog id="policy" class="m-auto w-[min(42rem,calc(100%-2rem))] max-h-[85vh] overflow-hidden rounded-3xl border border-line p-0 text-ink backdrop:bg-black/50">
+    <div class="flex items-center justify-between border-b border-line px-6 py-4">
+      <h2 id="policy-title" class="text-lg font-bold tracking-tight"></h2>
+      <button id="policy-close" aria-label="Close" class="grid size-8 place-items-center rounded-full text-xl text-muted hover:bg-brand-soft">×</button>
+    </div>
+    <div id="policy-body" class="max-h-[68vh] space-y-3 overflow-y-auto px-6 py-5 text-sm leading-relaxed text-ink/75"></div>
+  </dialog>
+  <dialog id="buy" class="m-auto w-[min(30rem,calc(100%-2rem))] overflow-hidden rounded-3xl border border-line p-0 text-ink backdrop:bg-black/50">
+    <div class="flex items-center justify-between border-b border-line px-6 py-4">
+      <h2 class="text-lg font-bold tracking-tight">Choose your plan</h2>
+      <button id="buy-close" aria-label="Close" class="grid size-8 place-items-center rounded-full text-xl text-muted hover:bg-brand-soft">×</button>
+    </div>
+    <div class="max-h-[78vh] space-y-4 overflow-y-auto px-6 py-5 text-sm">
+      <p id="buy-now" class="font-semibold text-brand-deep"></p>
+      <label class="block"><span class="font-semibold">Your email</span><span class="text-ink/60"> (links your purchase to this account)</span>
+        <input id="buy-email" type="email" autocomplete="email" placeholder="you@example.com" class="mt-1.5 w-full rounded-xl border border-line px-4 py-2.5 outline-none focus:border-brand" /></label>
+      <div id="buy-options" class="space-y-2.5"></div>
+      <label class="flex items-start gap-2.5 rounded-xl bg-brand-soft p-3"><input id="buy-ack" type="checkbox" class="mt-0.5 size-4 accent-[#ff8a2a]" /><span>I understand all digital sales and automated clipping runs are final and non-refundable once unlocked, delivered or initiated. <a href="/final-sale" data-policy="final-sale" class="font-semibold text-brand-deep underline">See policy</a></span></label>
+      <p id="buy-msg" role="alert" class="min-h-5 text-sm text-live"></p>
+      <p class="text-xs text-ink/50">Payments are handled by Whop, our merchant of record, on its secure checkout page.</p>
+    </div>
+  </dialog>
+  <div id="toast" role="status" class="pointer-events-none fixed inset-x-0 bottom-6 z-50 mx-auto hidden w-fit max-w-[90%] rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white shadow-xl"></div>
+
+<script>
+'use strict'
+/* ============ Content ============ */
+const BRAND = 'StreamCut'
+const SLOT_PRICE = '$22'
+const slots = () => cfg.slots || { total: 60, taken: 15, remaining: 45 }
+const slotsLine = () => { const s = slots(); return s.remaining > 0 ? `${s.remaining} / ${s.total} slots remaining` : `Sold out · 0 / ${s.total} slots remaining` }
+const nav = ['How it works', 'Features', 'Pricing', 'Who it’s for', 'FAQ']
+
+const sampleCards = [
+  { title: 'Live highlight', src: 'example layout', hook: 'THE COMEBACK', grad: 'from-fuchsia-700 via-purple-900 to-slate-900', h: 'h-64' },
+  { title: 'Big reaction', src: 'example layout', hook: 'WAIT, WHAT?', grad: 'from-orange-500 via-rose-700 to-zinc-900', h: 'h-80' },
+  { title: 'Standout quote', src: 'example layout', hook: 'LISTEN TO THIS', grad: 'from-sky-600 via-indigo-800 to-zinc-900', h: 'h-72' },
+]
+const steps = [
+  ['Connect a source', 'Paste a Twitch channel or stream link and follow it for live clipping, or upload a file.'],
+  ['Let it find the peaks', `${BRAND} watches the footage, picks standout moments and reframes them to vertical.`],
+  ['Review and download', 'Preview the captioned clips, then download them one by one or as a single .zip.'],
+]
+const features = [
+  ['Smart moment detection', 'Chat activity on Twitch, and audio energy on other sources, are used to find real highlights instead of random cuts.'],
+  ['Captions on every clip', 'Captions are generated on the server and burned into every clip, over a blurred vertical background.'],
+  ['Clips during the broadcast', `Follow a channel and ${BRAND} starts recording when it goes live, adding clips to your list as the stream runs.`],
+  ['Simple pricing', `The clipping package is ${SLOT_PRICE} per slot, with 60 slots in total. Captions, reframing and rendering are included.`],
+]
+const audiences = [
+  ['Clippers', 'Live events move fast, and the first good clip up tends to win attention.', `${BRAND} follows the broadcast and adds captioned vertical clips while it is still running.`, 'A long live broadcast', 'Clips to review and download'],
+  ['Streamers', 'You would rather play than spend your evening editing highlights.', 'Enter your channel when you go live and come back to a fresh set of vertical clips.', 'Your regular stream', 'Vertical clips ready to download'],
+  ['Podcasters', 'The best moments of an episode are easy to lose in the full recording.', 'Upload the episode and get captioned teasers exported as 9:16 vertical clips.', 'A full-length episode', 'Downloadable teaser clips'],
+  ['Agencies', 'Several clients and channels need steady content without extra headcount.', 'Run clips for several channels and uploads from one place.', 'Multiple client channels', 'A steady content pipeline'],
+  ['Marketing teams', 'Recorded webinars and launches hold plenty of social-ready moments.', 'Turn long recordings into polished vertical clips without opening an editor.', 'Webinars and events', 'Ready-to-download vertical clips'],
+]
+const faqs = [
+  ['How does StreamCut pick moments?', 'On Twitch it watches chat activity. On other sources, and for uploads, it uses how loud the audio gets. It cuts around each spike with a short lead-in so the clip has context.'],
+  ['Is this a subscription?', `No. The clipping package is ${SLOT_PRICE} per slot (60 slots in total), and premade bundles are one-time purchases.`],
+  ['Which platforms are supported?', 'Twitch channels and links, YouTube and Kick live links, links to past videos, and direct video uploads. Everything is exported as 9:16 vertical clips.'],
+  ['Can I get a refund?', 'No. All digital clip sales, premade bundles and automated clipping runs are final sale and non-refundable once unlocked, delivered or initiated. <a href="/final-sale" data-policy="final-sale" class="font-semibold text-brand-deep underline">Read the Final-Sale policy</a>.'],
+  ['How long are my files kept?', 'Uploads, recordings and generated clips are deleted automatically after a few hours. Download what you need before then.'],
+]
+const costs = [
+  ['Clipping package slot', `${SLOT_PRICE} per slot`],
+  ['Slots available', () => slotsLine()],
+  ['Captions, reframing, rendering', 'Included'],
+  ['Premade clip bundle', 'From $5'],
+]
+const grads = ['from-fuchsia-700 via-purple-900 to-slate-900', 'from-orange-500 via-rose-700 to-zinc-900', 'from-sky-600 via-indigo-800 to-zinc-900', 'from-emerald-600 via-teal-800 to-zinc-900']
+const FINAL_NOTE = 'All digital clip sales & starter packs are final.'
+
+/* ============ Helpers ============ */
+const $ = (s, r = document) => r.querySelector(s)
+const $$ = (s, r = document) => [...r.querySelectorAll(s)]
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))
+const money = (cents) => '$' + (cents / 100).toFixed(cents % 100 ? 2 : 0)
+const icon = (d, cls = 'size-4') => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="${cls}"><path d="${d}"/></svg>`
+const arrow = 'M5 12h14M13 6l6 6-6 6', check = 'M20 6 9 17l-5-5', upload = 'M12 16V4m0 0L7 9m5-5 5 5M4 20h16'
+const linkIcon = 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'
+const play = '<svg viewBox="0 0 24 24" class="size-3.5" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>'
+const logo = (light) => `<a href="#" class="flex items-center gap-2 font-extrabold tracking-tight text-xl"><img src="/logo.png?v=20261124141156" alt="StreamCut" class="h-32 w-auto object-contain"></a>`
+const eyebrow = (t) => `<p class="text-sm font-semibold text-brand-deep">${t}</p>`
+const h2 = (a, b) => `<h2 class="mt-2 text-3xl sm:text-4xl font-bold tracking-tight">${a} <span class="text-muted/70">${b}</span></h2>`
+const container = (inner, cls = '') => `<div class="mx-auto w-full max-w-5xl px-5 ${cls}">${inner}</div>`
+const btn = (inner, cls = '', href = '#pricing', attrs = '') => `<a href="${href}" ${attrs} class="inline-flex items-center justify-center gap-2 rounded-full bg-brand px-5 py-2.5 font-semibold text-ink transition hover:brightness-105 ${cls}">${inner}</a>`
+const toast = (msg) => { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 4500) }
+let cfg = { support_email: '', slots: null }
+
+/* ============ Policies (draft text: have it reviewed before launch) ============ */
+const policies = {
+  privacy: {
+    title: 'Privacy Policy',
+    html: () => `
+      <p><b>Last updated: November 2026.</b> This policy explains what ${BRAND} collects and how it is used. It is written in plain language and is a draft that should be reviewed by a legal professional for your jurisdiction.</p>
+      <h3 class="pt-2 font-bold text-ink">What we collect</h3>
+      <p>The Twitch username or stream link you enter, the video files you upload, and the clips generated from them. Our hosting provider and server keep ordinary technical logs (such as IP address and request times). We do not ask you to create a password; an account is created for your browser automatically.</p>
+      <h3 class="pt-2 font-bold text-ink">Payments</h3>
+      <p>Plans, credit packs and premade packs are sold through Whop, which acts as the merchant of record. Whop collects and processes your payment details and handles payment-related tax; ${BRAND} never sees or stores your card. Whop sends us confirmation of your purchase, including your email address, so we can upgrade your plan, add credits or unlock the pack you bought.</p>
+      <h3 class="pt-2 font-bold text-ink">Cookies and local storage</h3>
+      <p>We set one strictly necessary cookie (<code>sc_uid</code>) that identifies your anonymous account on this browser, which holds your plan, credits and unlocked packs. If you add your email, we store it to link your purchases to that account, and your browser stores a short list of your recent job IDs so your dashboard can show them. We do not use advertising or analytics trackers. This page loads fonts and styling from Google Fonts and jsDelivr, which can see your IP address when it loads.</p>
+      <h3 class="pt-2 font-bold text-ink">How your content is processed</h3>
+      <p>Videos and streams are processed on our own server with ffmpeg and a locally run speech-to-text model. Your content is not sent to third-party AI services. We fetch live streams and linked videos from the platform you point us to.</p>
+      <h3 class="pt-2 font-bold text-ink">How long we keep it</h3>
+      <p>Uploads, live recordings and generated clips are deleted automatically a few hours after they are created (live recordings are deleted when the session ends). Your account (plan, credits, unlocked packs and email if you added it) is kept while it is in use. Payment records are kept by Whop and as required by law.</p>
+      <h3 class="pt-2 font-bold text-ink">Sharing</h3>
+      <p>We do not sell your data. We share it only with providers needed to run the service (hosting and Whop) or when the law requires it.</p>
+      <h3 class="pt-2 font-bold text-ink">Your content and rights</h3>
+      <p>Only submit videos and streams you have the right to clip, and follow the terms of the platform they come from. Depending on where you live you may have rights to access or delete your data. Contact us using the details below.</p>
+      <h3 class="pt-2 font-bold text-ink">Children</h3>
+      <p>${BRAND} is not intended for children under 13.</p>
+      <h3 class="pt-2 font-bold text-ink">Contact</h3>
+      <p>${cfg.support_email ? `<a class="font-semibold text-brand-deep underline" href="mailto:${esc(cfg.support_email)}">${esc(cfg.support_email)}</a>` : 'Use the contact details published on this site.'}</p>`,
+  },
+  'final-sale': {
+    title: 'Final-Sale / No-Refund Policy',
+    html: () => `
+      <p class="rounded-xl bg-brand-soft p-4 font-semibold text-ink">All digital goods, automated clipping runs and premade clip packs are final sale and non-refundable once unlocked, delivered, or initiated.</p>
+      <h3 class="pt-2 font-bold text-ink">What this covers</h3>
+      <p><b>Premade clip packs and bundles</b> (Starter, Intermediate, Expert) are digital goods. A pack is delivered the moment your payment is confirmed and download access is unlocked. From that point it is non-refundable.</p>
+      <p><b>The clipping package</b> (${SLOT_PRICE} per slot, 60 slots in total) and automated clipping runs are a service that starts the moment a run is initiated: when you submit a username, link or upload and processing begins. Runs that have been initiated are non-refundable, including runs that produce fewer clips than you expected.</p>
+      <h3 class="pt-2 font-bold text-ink">Before you buy</h3>
+      <p>Locked previews show you what each pack contains before you pay, and you are asked to confirm that you understand the sale is final before you are taken to checkout. Please review the preview and the clip count before you unlock.</p>
+      <h3 class="pt-2 font-bold text-ink">Chargebacks</h3>
+      <p>Because digital goods are delivered immediately, we may contest chargebacks on purchases that were unlocked and delivered, and may disable access to the affected downloads.</p>
+      <h3 class="pt-2 font-bold text-ink">Delivery problems</h3>
+      <p>If a delivered file is corrupted or will not download, contact us and we will re-deliver it. Re-delivery is not a refund.</p>
+      <h3 class="pt-2 font-bold text-ink">Your legal rights</h3>
+      <p>Nothing in this policy limits rights you have under the law where you live that cannot be waived by agreement.</p>
+      <h3 class="pt-2 font-bold text-ink">Contact</h3>
+      <p>${cfg.support_email ? `<a class="font-semibold text-brand-deep underline" href="mailto:${esc(cfg.support_email)}">${esc(cfg.support_email)}</a>` : 'Use the contact details published on this site.'}</p>
+      <p class="text-xs text-muted">Draft text. Have it reviewed by a legal professional for your jurisdiction before launch.</p>`,
+  },
+}
+function openPolicy(key, push = true) {
+  const p = policies[key]; if (!p) return
+  $('#policy-title').textContent = p.title
+  $('#policy-body').innerHTML = p.html()
+  if (!$('#policy').open) $('#policy').showModal()
+  if (push && location.pathname !== '/' + key) history.pushState({ policy: key }, '', '/' + key + location.hash)
+}
+function closePolicy() { if ($('#policy').open) $('#policy').close() }
+$('#policy-close').onclick = closePolicy
+$('#policy').addEventListener('close', () => { if (location.pathname !== '/') history.pushState({}, '', '/' + location.hash) })
+$('#policy').addEventListener('click', (e) => { if (e.target === $('#policy')) closePolicy() })
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-policy]'); if (!a) return
+  e.preventDefault(); openPolicy(a.dataset.policy)
+})
+window.addEventListener('popstate', () => { const k = location.pathname.slice(1); policies[k] ? openPolicy(k, false) : closePolicy() })
+
+const footer = () => `
+  <footer class="bg-ink-soft border-t border-white/10 py-8 text-sm text-white/50">
+    ${container(`${logo(true)}
+      <span>© ${new Date().getFullYear()} ${BRAND}. All rights reserved.</span>
+      <span class="flex gap-5"><a href="/privacy" data-policy="privacy" class="hover:text-white">Privacy Policy</a><a href="/final-sale" data-policy="final-sale" class="hover:text-white">Final Sale &amp; No Refunds</a></span>`, 'flex flex-wrap items-center justify-between gap-4')}
+  </footer>`
+
+/* ============ Landing ============ */
+const phone = (c) => `
+  <figure class="w-36 sm:w-40 text-center">
+    <div class="relative ${c.h} aspect-auto overflow-hidden rounded-[1.6rem] border-4 border-ink bg-gradient-to-b ${c.grad} shadow-xl">
+      <span class="absolute inset-x-3 top-6 rounded bg-white px-1 py-0.5 text-[9px] font-extrabold text-ink">${c.hook}</span>
+      <span class="absolute inset-x-3 bottom-12 text-[11px] font-extrabold text-yellow-300">${c.hook.split(' ').slice(-1)}</span>
+      <span class="absolute bottom-3 right-3 grid size-8 place-items-center rounded-full bg-black/50 text-white">${play}</span>
+    </div>
+    <figcaption class="mt-3 text-sm font-semibold leading-snug">${c.title}</figcaption>
+    <span class="text-xs text-muted">${c.src}</span>
+  </figure>`
+
+function renderLanding() {
+  const bundles = [['Starter', '$5', 20], ['Intermediate', '$12', 48], ['Expert', '$25', 100]]
+  $('#landing').innerHTML = `
+  <div class="min-h-screen">
+    <header class="sticky top-0 z-20 border-b border-line bg-white/85 backdrop-blur">
+      ${container(`${logo()}
+        <nav class="hidden md:flex gap-7 text-sm text-ink/70">${nav.map((n) => `<a href="#${n.toLowerCase().replace(/[^a-z]/g, '')}" class="hover:text-ink">${n}</a>`).join('')}</nav>
+        ${btn(`Open ${BRAND}`, '!py-2 text-sm', '#/app')}`, 'flex h-16 items-center justify-between')}
+    </header>
+
+    <section class="bg-gradient-to-b from-brand-soft via-white to-white pt-12 pb-10">
+      ${container(`
+        <a href="#pricing" class="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3 py-1.5 text-xs shadow-sm">
+          <span class="rounded-full bg-live px-2 py-0.5 font-bold text-white">New</span>
+          Clipping package: ${SLOT_PRICE} per slot · ${slotsLine()}
+          <span class="font-semibold text-brand-deep">See pricing →</span>
+        </a>
+        <h1 class="mx-auto mt-6 max-w-3xl text-4xl sm:text-6xl font-extrabold tracking-tight leading-[1.05]">
+          Go live. Get clips.
+          <span class="mt-2 block text-3xl sm:text-5xl"><span class="rounded-xl bg-brand px-3 box-decoration-clone">While they go live, ${BRAND} clips while you’re asleep.</span></span>
+        </h1>
+        <p class="mx-auto mt-6 max-w-xl text-ink/65">Built for Twitch live streams. Turn streams or your own uploads into captioned 9:16 clips. ${BRAND} finds the highlights so you can focus on creating.</p>
+        <form id="hero-form" class="mx-auto mt-8 flex max-w-xl items-center gap-2 rounded-full border border-line bg-white p-1.5 shadow-md">
+          <span class="ml-3 shrink-0 text-muted">${icon(linkIcon)}</span>
+          <input id="hero-input" autocomplete="off" placeholder="Paste a Twitch channel or stream link" aria-label="Twitch username or stream link" class="min-w-0 flex-1 bg-transparent px-1 py-2 text-sm outline-none placeholder:text-muted" />
+          <button class="inline-flex items-center gap-2 rounded-full bg-brand px-5 py-2.5 text-sm font-semibold">Get clips ${icon(arrow)}</button>
+        </form>
+        <div class="mt-3 text-xs text-muted">or</div>
+        <label class="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full border border-line bg-white px-5 py-2.5 text-sm font-semibold shadow-sm hover:bg-brand-soft">
+          ${icon(upload)} <span id="hero-file-name" class="max-w-52 truncate">Upload a video</span>
+          <input id="hero-file" type="file" accept="video/*,.mkv,.ts" class="hidden" />
+        </label>
+        <p id="hero-msg" role="alert" class="mx-auto mt-3 min-h-5 max-w-xl text-sm text-live"></p>
+        <ul class="mt-2 flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-ink/60">
+          ${['Works with live and recorded video', 'Captions added automatically', 'Vertical 9:16 export'].map((t) => `<li class="flex items-center gap-1.5"><span class="text-green-600">${icon(check, 'size-3.5')}</span>${t}</li>`).join('')}
+        </ul>
+        <div class="mt-14 flex items-end justify-center gap-4 sm:gap-6">${sampleCards.map(phone).join('')}</div>
+        <p class="mt-6 text-xs text-muted">Example clip layout. Your own clips appear in your dashboard.</p>`, 'text-center')}
+    </section>
+
+    <section class="border-y border-line">
+      ${container(`<span class="text-muted">Clips from</span>
+        ${['Twitch live streams', 'YouTube and Kick links', 'Your own video files'].map((s) => `<b class="text-base text-ink/75">${s}</b>`).join('')}
+        <span class="ml-4 text-muted">Exports as</span><b class="text-base text-ink/75">9:16 vertical clips</b>`, 'flex flex-wrap items-center justify-center gap-x-6 gap-y-2 py-6 text-sm')}
+    </section>
+
+    <section id="pricing" class="bg-ink-soft py-20 text-white">
+      ${container(`
+        <div class="grid gap-10 md:grid-cols-[1.2fr_1fr] md:items-center">
+          <div>
+            <p class="text-sm font-semibold text-brand">Pricing</p>
+            <h2 class="mt-3 text-4xl sm:text-5xl font-extrabold tracking-tight">Clipping package. <span class="text-brand">${SLOT_PRICE} per slot.</span></h2>
+            <p class="mt-5 max-w-md text-white/60">60 slots in total, ${SLOT_PRICE} per slot, for automated clipping of live streams and uploads. Prefer ready-made? Premade vertical bundles start at $5 for 20 clips.</p>
+            <ul class="mt-6 flex flex-wrap gap-x-5 gap-y-2 text-sm">${['Live channel following', 'Captions included', '9:16 vertical export'].map((t) => `<li class="flex items-center gap-2"><span class="size-1.5 rounded-full bg-brand"></span>${t}</li>`).join('')}</ul>
+          </div>
+          <div class="rounded-3xl border border-white/10 bg-white/5 p-6">
+            <div class="flex justify-between text-xs"><span class="flex items-center gap-2 font-semibold"><span class="size-1.5 rounded-full bg-brand"></span>Automated clipping</span><span class="text-white/50">${slotsLine()}</span></div>
+            <div class="mt-3 text-6xl font-extrabold">${SLOT_PRICE} <span class="text-base font-normal text-white/50">per slot</span></div>
+            <p class="mt-2 text-xs text-white/50">${slots().total} slots total</p>
+            <div class="mt-4 mb-1 text-xs font-semibold text-white/60">Premade clips (separate option)</div>
+            <div class="mt-4 divide-y divide-white/10 border-t border-white/10 text-sm">
+              ${bundles.map(([n, p, c]) => `<div class="flex justify-between py-2.5"><span>${n} pack</span><span class="font-semibold">${p} <span class="font-normal text-white/50">· ${c} clips</span></span></div>`).join('')}
+            </div>
+            ${btn('Get started clipping today', 'mt-5 w-full rounded-xl', '#/app', 'data-buy')}
+            <p class="mt-3 text-center text-xs text-white/50">Digital sales are final. <a href="/final-sale" data-policy="final-sale" class="underline">See policy</a></p>
+          </div>
+        </div>
+        <div class="mt-16 border-t border-white/10 pt-14">
+          <p class="text-sm font-semibold text-brand">What you pay for</p>
+          <h2 class="mt-3 max-w-2xl text-3xl sm:text-4xl font-bold tracking-tight">Clips, not subscriptions. <span class="text-brand">Captions included.</span></h2>
+          <div class="mt-10 grid divide-white/10 sm:grid-cols-3 sm:divide-x">
+            ${[[SLOT_PRICE, 'per clipping slot', '60 slots in total. Automated clipping from your live stream or upload.'], ['Included', 'captions and rendering', 'Reframing to 9:16 and captions cost nothing extra.'], ['$5–$25', 'premade bundles', 'Ready-to-post clips, one payment, final sale.']].map(([b, s, d]) => `
+              <div class="py-4 sm:px-6 first:pl-0"><div class="text-3xl font-bold">${b} <span class="text-sm font-normal text-white/60">${s}</span></div><p class="mt-2 text-sm text-white/50">${d}</p></div>`).join('')}
+          </div>
+        </div>`)}
+    </section>
+
+    <section id="howitworks" class="py-20">
+      ${container(`${eyebrow('How it works')}${h2('From stream to vertical clips', 'in three steps.')}
+        <div class="mt-10 grid gap-4 md:grid-cols-3">${steps.map(([t, d], i) => `
+          <div class="rounded-2xl border border-line p-6"><span class="grid size-9 place-items-center rounded-full bg-brand-soft font-bold text-brand-deep">${i + 1}</span><h3 class="mt-4 font-semibold">${t}</h3><p class="mt-2 text-sm text-ink/60">${d}</p></div>`).join('')}</div>`)}
+    </section>
+
+    <section id="features" class="pb-20">
+      ${container(`${eyebrow('Features')}${h2('The tedious work,', 'handled for you.')}
+        <div class="mt-10 grid gap-4 md:grid-cols-2">${features.map(([t, d], i) => `
+          <div class="rounded-2xl border border-line p-6"><h3 class="font-semibold">${t}</h3><p class="mt-2 text-sm text-ink/60">${d}</p>
+            <div class="mt-5 rounded-xl bg-[#faf5f1] p-4">${featureViz(i)}</div></div>`).join('')}</div>
+
+        <div class="mt-20">${eyebrow('Pricing')}${h2('Straightforward pricing.', 'Pay for the clips you get.')}
+          <div class="mt-10 grid gap-4 md:grid-cols-[1.1fr_1fr]">
+            <div class="rounded-2xl border border-brand/40 bg-brand-soft p-6">
+              <div class="text-5xl font-extrabold">${SLOT_PRICE} <span class="text-base font-normal text-ink/60">per slot</span></div>
+              <p class="mt-2 text-sm font-semibold text-brand-deep">${slotsLine()}</p>
+              <ul class="mt-5 space-y-2.5 text-sm">${['60 slots in total, one clipping package per slot', 'Live streams and uploaded videos', 'Captions, reframing and rendering included', 'Premade bundles from $5', '9:16 vertical export', 'Digital sales are final'].map((t) => `<li class="flex items-center gap-2.5"><span class="text-green-600">${icon(check)}</span>${t}</li>`).join('')}</ul>
+              ${btn('Get started clipping today', 'mt-6 w-full rounded-xl', '#/app', 'data-buy')}
+            </div>
+            <div class="rounded-2xl border border-line p-6">
+              <h3 class="font-semibold">Usage overview</h3>
+              <p class="mt-2 text-sm text-ink/60">What each action costs.</p>
+              <div class="mt-4">${costs.map(([l, v]) => `<div class="flex justify-between gap-4 border-t border-line py-3 text-sm"><span>${l}</span><b class="shrink-0">${typeof v === 'function' ? v() : v}</b></div>`).join('')}</div>
+              <p class="mt-2 text-xs text-muted">Prices in USD.</p>
+            </div>
+          </div>
+        </div>`)}
+    </section>
+
+    <section id="whoitsfor" class="pb-20">
+      ${container(`<h2 class="text-3xl sm:text-4xl font-bold tracking-tight">Made for people with hours of video <span class="text-muted/70">and little time to edit.</span></h2>
+        <div id="aud-tabs" class="mt-6 flex flex-wrap gap-2"></div>
+        <div id="aud-body" class="mt-6 grid gap-6 rounded-2xl border border-line p-6 md:grid-cols-[1.6fr_1fr]"></div>`)}
+    </section>
+
+    <section id="faq" class="pb-20">
+      ${container(`<div>${eyebrow('FAQ')}${h2('Got any', 'questions left?')}<p class="mt-4 text-sm text-ink/60">Common questions about getting started with ${BRAND}.</p></div>
+        <div id="faq-list" class="border-t border-line"></div>`, 'grid gap-10 md:grid-cols-[1fr_1.6fr]')}
+    </section>
+
+    <section class="bg-ink-soft py-20 text-center text-white">
+      ${container(`<h2 class="mx-auto max-w-2xl text-4xl sm:text-5xl font-extrabold tracking-tight">Your next highlight <span class="text-brand">is already happening.</span></h2>
+        <p class="mx-auto mt-4 max-w-md text-white/60">Connect a stream or upload a video and let ${BRAND} start cutting vertical clips.</p>
+        ${btn(`Get started ${icon(arrow)}`, 'mt-8', '#/app', 'data-buy')}`)}
+    </section>
+    ${footer()}
+  </div>`
+  renderAudience(0); renderFaq(0); wireLanding()
+}
+function featureViz(i) {
+  if (i === 0) return `<div class="flex items-center gap-2 text-xs">${['Chat spikes', 'Audio energy'].map((x) => `<span class="flex-1 rounded-lg border border-line bg-white p-3 font-semibold">${x}</span>`).join('')}<span class="text-muted">→</span><span class="flex-1 rounded-lg border border-brand/30 bg-brand-soft p-3 font-semibold">Highlight</span></div>`
+  if (i === 1) return `<div class="grid grid-cols-3 gap-2">${sampleCards.map((c) => `<div class="h-28 rounded-lg bg-gradient-to-b ${c.grad} p-2 text-[8px] font-extrabold"><span class="bg-white px-1 text-ink">${c.hook}</span></div>`).join('')}</div>`
+  if (i === 2) return `<div><div class="flex items-center gap-2 text-xs"><span class="rounded-full bg-live px-2 py-0.5 font-bold text-white">Live</span>Monitoring the stream</div><div class="mt-3 flex h-16 items-end gap-1">${[3,6,4,5,3,3,2,2,2,3,4,6,5,9,7,12,8,5,10,7,11,6,9,5].map((h) => `<span class="flex-1 rounded-sm bg-brand" style="height:${h * 8}%"></span>`).join('')}</div></div>`
+  return ['Upload analysis', 'Live monitoring', 'Caption generation', 'Rendering'].map((x) => `<div class="border-b border-line py-2 text-xs last:border-0">${x}</div>`).join('')
+}
+function renderAudience(tab) {
+  $('#aud-tabs').innerHTML = audiences.map(([n], i) => `<button data-tab="${i}" class="rounded-full border px-4 py-2 text-sm font-medium transition ${tab === i ? 'border-ink bg-ink text-white' : 'border-line hover:bg-brand-soft'}">${n}</button>`).join('')
+  const a = audiences[tab]
+  $('#aud-body').innerHTML = `<div>${eyebrow(a[0])}<p class="mt-3 text-xl font-semibold leading-snug">${a[1]}</p><p class="mt-3 text-sm text-ink/60">${a[2]}</p></div>
+    <div class="rounded-xl bg-[#faf5f1] p-5"><p class="text-xs text-muted">From</p><p class="font-semibold">${a[3]}</p><span class="my-3 block text-brand">${icon(arrow)}</span><p class="text-xs text-muted">To</p><p class="font-semibold">${a[4]}</p></div>`
+  $$('#aud-tabs button').forEach((b) => (b.onclick = () => renderAudience(+b.dataset.tab)))
+}
+function renderFaq(open) {
+  $('#faq-list').innerHTML = faqs.map(([q, a], i) => `<div class="border-b border-line">
+    <button data-faq="${i}" aria-expanded="${open === i}" class="flex w-full items-center justify-between py-4 text-left text-sm font-semibold">${q}<span class="text-lg text-muted">${open === i ? '×' : '+'}</span></button>
+    ${open === i ? `<p class="pb-5 text-sm leading-relaxed text-ink/60">${a}</p>` : ''}</div>`).join('')
+  $$('#faq-list button').forEach((b) => (b.onclick = () => renderFaq(open === +b.dataset.faq ? null : +b.dataset.faq)))
+}
+
+/* ============ Submitting a job (shared by the landing page and the dashboard) ============ */
+const JOBS_KEY = 'streamcut_jobs'
+const loadIds = () => { try { return JSON.parse(localStorage.getItem(JOBS_KEY) || '[]') } catch { return [] } }
+const saveIds = (ids) => { try { localStorage.setItem(JOBS_KEY, JSON.stringify(ids.slice(0, 12))) } catch {} }
+let jobIds = loadIds(), snaps = {}, pollTimer = null, submitting = false
+
+function send(form, onProgress, code) {
+  return new Promise((resolve) => {
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', '/api/clip-job')
+    if (code) xhr.setRequestHeader('X-Access-Code', code)
+    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100))
+    xhr.onload = () => { let body = {}; try { body = JSON.parse(xhr.responseText) } catch {} ; resolve({ status: xhr.status, body }) }
+    xhr.onerror = () => resolve({ status: 0, body: {} })
+    xhr.send(form)
+  })
+}
+const errorText = (r) => r.status === 0 ? 'Could not reach the server. Check your connection and try again.'
+  : typeof r.body.detail === 'string' ? r.body.detail : 'Please check what you entered and try again.'
+
+async function submitJob({ text, file, msgEl, busyEl }) {
+  if (submitting) return
+  text = (text || '').trim()
+  if (!text && !file) { msgEl.textContent = 'Enter a Twitch username or stream link, or upload a video.'; return }
+  if (text && file) { msgEl.textContent = 'Use either a username or link, or an upload, not both.'; return }
+  const form = new FormData()
+  file ? form.append('file', file) : form.append('username', text)
+  submitting = true; msgEl.textContent = ''; busyEl && (busyEl.disabled = true)
+  const progress = (p) => (msgEl.className = msgEl.className.replace('text-live', 'text-ink/60'), msgEl.textContent = file ? `Uploading… ${p}%` : '')
+  let code = sessionStorage.getItem('streamcut_code') || ''
+  let r = await send(form, progress, code)
+  if (r.status === 401) {
+    code = prompt('Enter the access code for this server') || ''
+    if (code) { sessionStorage.setItem('streamcut_code', code); r = await send(form, progress, code) }
+  }
+  submitting = false; busyEl && (busyEl.disabled = false)
+  msgEl.className = msgEl.className.replace('text-ink/60', 'text-live')
+  if (r.status === 402) { await loadMe(); renderAccount(); msgEl.textContent = ''; openBuy(errorText(r)); return false }
+  if (r.status !== 200) { msgEl.textContent = errorText(r); return false }
+  msgEl.textContent = r.body.note || ''
+  if (r.body.note) toast(r.body.note)
+  await loadMe(); renderAccount()
+  jobIds = [r.body.id, ...jobIds.filter((i) => i !== r.body.id)]; saveIds(jobIds)
+  location.hash = '#/app'
+  await refreshJobs(true)
+  return true
+}
+
+/* ============ Account, plans and Whop checkout ============ */
+let me = null
+async function loadMe() {
+  try { const r = await fetch('/api/me'); if (!r.ok) return; me = await r.json(); cfg.slots = me.slots } catch {}
+}
+const planLine = () => me ? `${me.plan_label} plan · ${me.credits} credit${me.credits === 1 ? '' : 's'}${me.email ? ' · ' + me.email : ''}` : ''
+function renderAccount() {
+  const el = $('#account-panel'); if (!el) return
+  if (!me) { el.innerHTML = ''; return }
+  const paid = me.plan !== 'free'
+  el.innerHTML = `<div class="mx-auto mt-6 flex max-w-2xl flex-col gap-3 rounded-2xl border border-line bg-white p-4 text-left text-sm shadow-sm sm:flex-row sm:items-center sm:justify-between">
+    <div><p class="font-semibold">${planLine()}</p><p class="mt-0.5 text-xs text-ink/60">One credit per clip · up to ${me.limits.max_clips_per_job} clips per job · ${me.limits.live ? 'live streams included' : 'live streams need Pro or Agency'}</p></div>
+    <a href="#/app" data-buy class="shrink-0 rounded-full bg-brand px-5 py-2 text-center font-semibold">${paid ? 'Plans & credits' : 'Upgrade'}</a></div>`
+}
+function openBuy(message = '') {
+  if (!me) return
+  $('#buy-now').textContent = planLine()
+  $('#buy-email').value = me.email || ''; $('#buy-email').disabled = !!me.email && me.plan !== 'free'
+  $('#buy-msg').textContent = message; $('#buy-ack').checked = false
+  const price = (k, d = '') => me.price_labels[k] || d
+  const rows = [
+    ['free', 'Free', `${me.free_credits} credits to start`, `Uploads and past-video links, ${me.plans.free.max_clips_per_job} clips per job`, 'Keep using free', null],
+    ['pro', 'Pro', `${SLOT_PRICE}`, `${me.plans.pro.monthly_credits} credits each month, live streams, ${me.plans.pro.max_clips_per_job} clips per job · ${slotsLine()}`, 'Get Pro', me.checkout.pro],
+    ['agency', 'Agency', price('agency'), `${me.plans.agency.monthly_credits} credits each month, live streams, ${me.plans.agency.max_clips_per_job} clips per job`, 'Get Agency', me.checkout.agency],
+    ['credits', `${me.credit_pack_size} credits`, price('credits'), 'One-time credit pack. Credits do not expire.', 'Buy credits', me.checkout.credits],
+  ].filter((r) => r[0] === 'free' || r[5])
+  $('#buy-options').innerHTML = rows.map(([id, name, cost, note, label]) => `<div class="flex items-center justify-between gap-3 rounded-2xl border ${id === me.plan ? 'border-brand' : 'border-line'} p-3.5">
+      <div class="min-w-0"><p class="font-bold">${name} <span class="font-semibold text-brand-deep">${cost}</span></p><p class="mt-0.5 text-xs text-ink/60">${note}</p></div>
+      <button data-plan="${id}" class="shrink-0 rounded-full ${id === 'free' ? 'border border-line' : 'bg-brand'} px-4 py-2 font-semibold hover:brightness-105">${label}</button></div>`).join('')
+  if (rows.length === 1) $('#buy-options').insertAdjacentHTML('beforeend', '<p class="rounded-xl bg-brand-soft p-3 text-xs">Paid checkout has not been set up on this server yet.</p>')
+  $$('#buy-options [data-plan]').forEach((b) => (b.onclick = () => choosePlan(b.dataset.plan)))
+  if (!$('#buy').open) $('#buy').showModal()
+}
+async function saveEmail(msg) {
+  const typed = $('#buy-email').value.trim()
+  if (me.email && (!typed || typed.toLowerCase() === me.email)) return true
+  const r = await fetch('/api/account/email', { method: 'POST', body: new URLSearchParams({ email: typed }) })
+  const body = await r.json().catch(() => ({}))
+  if (!r.ok) { msg.textContent = typeof body.detail === 'string' ? body.detail : 'Could not save that email.'; return false }
+  me = body; renderAccount(); return true
+}
+async function choosePlan(item) {
+  const msg = $('#buy-msg'); msg.textContent = ''
+  if (item === 'free') { $('#buy').close(); location.hash = '#/app'; return }
+  if (!$('#buy-ack').checked) { msg.textContent = 'Please tick the box to confirm that you understand all sales are final.'; return }
+  if (!(await saveEmail(msg))) return
+  const r = await fetch(`/api/checkout/${item}`, { method: 'POST', body: new URLSearchParams({ ack: '1' }) })
+  const body = await r.json().catch(() => ({}))
+  if (r.ok && body.url) { location.href = body.url; return }
+  msg.textContent = typeof body.detail === 'string' ? body.detail : 'Could not start checkout. Please try again.'
+}
+function startBuy() { me && me.plan !== 'free' ? (location.hash = '#/app') : openBuy() }
+$('#buy-close').onclick = () => $('#buy').close()
+$('#buy').addEventListener('click', (e) => { if (e.target === $('#buy')) $('#buy').close() })
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('[data-buy]'); if (!a) return
+  e.preventDefault(); a.closest('#account-panel') ? openBuy() : startBuy()
+})
+/* After paying on Whop the buyer returns with ?paid=1. The webhook can take a few seconds, so check a few times. */
+async function waitForUpgrade() {
+  const before = JSON.stringify([me.plan, me.credits, me.packs])
+  toast('Thanks! Updating your account…')
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => setTimeout(r, 2500)); await loadMe(); renderAccount()
+    if (JSON.stringify([me.plan, me.credits, me.packs]) !== before) { toast(`Your account is updated: ${planLine()}`); if (dashBuilt) loadPacks(); return }
+  }
+  toast('Payment received. Your account will update as soon as Whop confirms it.')
+}
+
+function wireLanding() {
+  const input = $('#hero-input'), fileEl = $('#hero-file'), name = $('#hero-file-name')
+  let file = null
+  fileEl.onchange = () => { file = fileEl.files[0] || null; name.textContent = file ? file.name : 'Upload a video'; if (file) input.value = '' }
+  input.oninput = () => { if (input.value && file) { file = null; fileEl.value = ''; name.textContent = 'Upload a video' } }
+  $('#hero-form').onsubmit = async (e) => {
+    e.preventDefault()
+    const ok = await submitJob({ text: input.value, file, msgEl: $('#hero-msg'), busyEl: $('#hero-form button') })
+    if (ok) { input.value = ''; file = null; fileEl.value = ''; name.textContent = 'Upload a video' }
+  }
+}
+
+/* ============ Dashboard ============ */
+const TERMINAL = ['done', 'error']
+const STATUS_LABEL = { queued: 'Queued', downloading: 'Downloading', analyzing: 'Analyzing', clipping: 'Cutting clips', zipping: 'Packaging', done: 'Finished', error: 'Failed', waiting: 'Waiting for stream', recording: 'Live: recording', stopping: 'Stopping' }
+const hms = (s) => [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, '0')).join(':')
+let packState = null, selectedPack = null, dashBuilt = false
+
+function renderDashboard() {
+  $('#dashboard').innerHTML = `
+  <div class="min-h-screen bg-gradient-to-b from-brand-soft via-white to-white">
+    <header class="mx-auto flex h-16 max-w-4xl items-center justify-between px-5">${logo()}<a href="#" class="text-sm text-ink/60 hover:text-ink">← Back to website</a></header>
+    <main class="mx-auto max-w-4xl space-y-14 px-5 pb-20 pt-10">
+      <section class="text-center">
+        <h1 class="text-3xl font-extrabold tracking-tight sm:text-5xl">What should we clip?</h1>
+        <p class="mx-auto mt-3 max-w-lg text-ink/60">Enter a username or upload a video. ${BRAND} turns it into 9:16 clips.</p>
+        <div id="account-panel"></div>
+        <form id="dash-form" class="mx-auto mt-8 max-w-2xl">
+          <div class="flex flex-col gap-2 rounded-3xl border border-line bg-white p-2 shadow-md sm:flex-row sm:items-center sm:justify-center sm:rounded-full">
+            <input id="dash-input" autocomplete="off" placeholder="Enter username" aria-label="Enter username" class="min-w-0 flex-1 bg-transparent px-4 py-3 text-center text-sm sm:text-left outline-none placeholder:text-muted" />
+            <label class="cursor-pointer rounded-full border border-line px-4 py-2.5 text-center text-sm font-semibold hover:bg-brand-soft"><span id="dash-file-name" class="block max-w-40 truncate">Upload video</span><input id="dash-file" type="file" accept="video/*,.mkv,.ts" class="hidden" /></label>
+            <button class="rounded-full bg-brand px-6 py-3 text-sm font-semibold transition hover:brightness-105 disabled:opacity-60">Get clips</button>
+          </div>
+          <p id="dash-msg" role="alert" class="mt-3 min-h-5 text-sm text-live"></p>
+          <p class="text-xs text-muted">Clipping package: ${SLOT_PRICE} per slot (${slotsLine()}). Twitch usernames and stream links follow the live stream; YouTube and Kick links and past-video links also work.</p>
+        </form>
+      </section>
+      <section id="stats" class="grid grid-cols-2 gap-3 sm:grid-cols-4"></section>
+      <section>
+        <h2 class="text-xl font-bold tracking-tight">Recent clips</h2>
+        <p class="text-sm text-muted">New clips appear here as they are generated.</p>
+        <div id="job-list" class="mt-5 space-y-3"></div>
+        <div id="clip-grid" class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"></div>
+        <p id="clip-empty" class="mt-5 rounded-2xl bg-[#faf5f1] p-5 text-center text-sm text-ink/60">No clips yet. Enter a username or upload a video to get started.</p>
+      </section>
+      <section>
+        <h2 class="text-xl font-bold tracking-tight">Next steps</h2>
+        <div class="mt-4 grid gap-3 md:grid-cols-3">${[['Add a source', 'Enter a username or upload a video.'], ['Let it find highlights', `${BRAND} picks moments and reframes them to 9:16.`], ['Review and download', 'Preview each clip, then download it or the whole set.']].map(([t, d], i) => `
+          <div class="rounded-2xl bg-[#faf5f1] p-5"><span class="grid size-7 place-items-center rounded-full bg-white text-xs font-bold text-brand-deep">${i + 1}</span><p class="mt-3 text-sm font-semibold">${t}</p><p class="mt-1 text-xs text-ink/60">${d}</p></div>`).join('')}</div>
+      </section>
+      <section id="premade">
+        <div class="text-center"><h2 class="text-2xl font-bold tracking-tight sm:text-3xl">Premade Clips</h2>
+          <p class="mx-auto mt-2 max-w-md text-sm text-ink/60">Ready-to-post clips, sold in bundles. Pick a bundle and unlock the full set.</p></div>
+        <div id="pack-cards" class="mt-6 grid gap-4 md:grid-cols-3"></div>
+        <div class="mx-auto mt-5 max-w-xl text-center">
+          <p class="text-sm font-semibold">${FINAL_NOTE}</p>
+          <p class="mt-1 text-xs text-ink/60">Packs and automated clipping runs are non-refundable once unlocked, delivered or initiated. <a href="/final-sale" data-policy="final-sale" class="font-semibold text-brand-deep underline">Read the Final-Sale policy</a>.</p>
+          <label class="mt-3 flex items-start justify-center gap-2 text-left text-xs text-ink/70"><input id="ack" type="checkbox" class="mt-0.5 accent-[#ff8a2a]" /><span>I understand all digital clip sales and bundles are final and non-refundable once unlocked or delivered.</span></label>
+          <p id="pack-msg" role="alert" class="mt-2 min-h-5 text-sm text-live"></p>
+        </div>
+        <div id="pack-head" class="mt-6"></div>
+        <div id="pack-grid" class="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4"></div>
+      </section>
+    </main>
+    ${footer()}
+  </div>`
+  wireDashboard(); renderJobs(); loadPacks()
+}
+
+function wireDashboard() {
+  const input = $('#dash-input'), fileEl = $('#dash-file'), name = $('#dash-file-name')
+  let file = null
+  const reset = () => { file = null; fileEl.value = ''; name.textContent = 'Upload video' }
+  fileEl.onchange = () => { file = fileEl.files[0] || null; name.textContent = file ? file.name : 'Upload video'; if (file) input.value = '' }
+  input.oninput = () => { if (input.value && file) reset() }
+  $('#dash-form').onsubmit = async (e) => {
+    e.preventDefault()
+    const ok = await submitJob({ text: input.value, file, msgEl: $('#dash-msg'), busyEl: $('#dash-form button') })
+    if (ok) { input.value = ''; reset() }
+  }
+}
+
+async function refreshJobs(force) {
+  clearTimeout(pollTimer)
+  const gone = []
+  await Promise.all(jobIds.map(async (id) => {
+    if (!force && snaps[id] && TERMINAL.includes(snaps[id].status)) return
+    try {
+      const r = await fetch(`/api/jobs/${id}`)
+      if (r.status === 404) gone.push(id); else if (r.ok) snaps[id] = await r.json()
+    } catch {}
+  }))
+  if (gone.length) { jobIds = jobIds.filter((i) => !gone.includes(i)); saveIds(jobIds) }
+  renderJobs()
+  if (jobIds.some((id) => !snaps[id] || !TERMINAL.includes(snaps[id].status))) pollTimer = setTimeout(() => refreshJobs(false), 2000)
+}
+
+function renderJobs() {
+  if (!$('#job-list')) return
+  const list = jobIds.map((id) => ({ id, s: snaps[id] })).filter((j) => j.s)
+  const clipCount = list.reduce((n, j) => n + j.s.clips.length, 0)
+  const running = list.filter((j) => !TERMINAL.includes(j.s.status)).length
+  $('#stats').innerHTML = [['Clips made', clipCount], ['Ready to download', clipCount], ['Running now', running], ['Slots left', slots().remaining + ' / ' + slots().total]].map(([l, v]) => `
+    <div class="rounded-2xl border border-line bg-white p-4 text-center"><p class="text-2xl font-bold">${v}</p><p class="text-xs text-muted">${l}</p></div>`).join('')
+
+  $('#job-list').innerHTML = list.map(({ id, s }) => {
+    const isLive = s.kind === 'live', done = TERMINAL.includes(s.status)
+    const pct = Math.round(s.percent || 0)
+    const events = (s.events || []).slice(-3).reverse().map((e) => `<li>${esc(e.text)}</li>`).join('')
+    return `<div class="rounded-2xl border border-line bg-white p-4 text-left">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded-full px-2 py-0.5 text-[10px] font-bold ${s.status === 'recording' ? 'bg-live text-white' : s.status === 'error' ? 'bg-live/10 text-live' : done ? 'bg-ink text-white' : 'bg-brand text-ink'}">${STATUS_LABEL[s.status] || s.status}${s.status === 'recording' && s.recording_seconds != null ? ' ' + hms(s.recording_seconds) : ''}</span>
+        <span class="min-w-0 flex-1 truncate text-sm font-semibold">${esc(s.label)}</span>
+        <span class="text-xs text-muted">${s.clips.length} clip${s.clips.length === 1 ? '' : 's'}</span>
+      </div>
+      ${!isLive && !done ? `<div class="mt-3 h-1.5 rounded-full bg-line"><div class="h-full rounded-full bg-brand transition-all" style="width:${pct}%"></div></div>` : ''}
+      <p class="mt-2 text-xs ${s.status === 'error' ? 'text-live' : 'text-ink/60'}">${esc(s.error || s.message || '')}</p>
+      ${s.fallback ? '<p class="mt-1 text-xs text-brand-deep">No clear peaks were found, so the loudest moments were used instead.</p>' : ''}
+      ${isLive && events ? `<ul class="mt-2 space-y-0.5 text-xs text-muted">${events}</ul>` : ''}
+      <div class="mt-3 flex flex-wrap gap-2 text-xs font-semibold">
+        ${isLive && !done ? `<button data-stop="${id}" class="rounded-full border border-live px-3 py-1.5 text-live hover:bg-live/10" ${s.status === 'stopping' ? 'disabled' : ''}>Stop watching</button>` : ''}
+        ${s.clips.length ? `<a href="/api/jobs/${id}/download" class="rounded-full bg-brand px-3 py-1.5 hover:brightness-105">Download all (.zip)</a>` : ''}
+        ${done ? `<button data-remove="${id}" class="rounded-full border border-line px-3 py-1.5 hover:bg-brand-soft">Remove</button>` : ''}
+      </div></div>`
+  }).join('')
+  $$('[data-stop]').forEach((b) => (b.onclick = async () => { b.disabled = true; await fetch(`/api/jobs/${b.dataset.stop}/stop`, { method: 'POST' }); refreshJobs(true) }))
+  $$('[data-remove]').forEach((b) => (b.onclick = async () => { await fetch(`/api/jobs/${b.dataset.remove}`, { method: 'DELETE' }); jobIds = jobIds.filter((i) => i !== b.dataset.remove); saveIds(jobIds); delete snaps[b.dataset.remove]; renderJobs() }))
+
+  // real clips only, each one a playable vertical card; existing players are kept so playback is not interrupted
+  const grid = $('#clip-grid'), wanted = []
+  list.forEach(({ id, s }) => s.clips.slice().reverse().forEach((c) => wanted.push({ id, c, label: s.label })))
+  $('#clip-empty').hidden = wanted.length > 0
+  const keys = new Set(wanted.map((w) => w.id + '/' + w.c.name))
+  $$('[data-clip]', grid).forEach((el) => !keys.has(el.dataset.clip) && el.remove())
+  const have = new Set($$('[data-clip]', grid).map((el) => el.dataset.clip))
+  wanted.forEach(({ id, c, label }, i) => {
+    const key = id + '/' + c.name
+    if (have.has(key)) return
+    const url = `/api/jobs/${id}/clips/${c.name}`
+    const el = document.createElement('figure'); el.dataset.clip = key
+    el.innerHTML = `<div class="relative aspect-[9/16] overflow-hidden rounded-2xl border-4 border-ink bg-ink"><video src="${url}#t=0.5" preload="metadata" playsinline controls class="size-full object-cover"></video>
+      <span class="pointer-events-none absolute left-2 top-2 rounded-full bg-white px-2 py-0.5 text-[10px] font-bold text-ink">Ready</span></div>
+      <figcaption class="mt-2 text-sm font-semibold leading-snug">${esc(c.name.replace('_', ' ').replace('.mp4', '').replace(/^./, (m) => m.toUpperCase()))}</figcaption>
+      <span class="block truncate text-xs text-muted">${esc(label)}</span>
+      <a href="${url}" class="text-xs font-semibold text-brand-deep underline">Download</a>`
+    grid.insertBefore(el, grid.children[Math.min(i, grid.children.length)] || null)
+  })
+}
+
+/* ---------- Premade packs ---------- */
+async function loadPacks() {
+  try { const r = await fetch('/api/packs'); packState = r.ok ? await r.json() : null } catch { packState = null }
+  if (!packState) { $('#pack-cards').innerHTML = '<p class="col-span-3 text-center text-sm text-ink/60">Premade clips could not be loaded right now.</p>'; return }
+  if (!selectedPack || !packState.packs.some((p) => p.id === selectedPack)) selectedPack = (packState.packs.find((p) => p.unlocked) || packState.packs.find((p) => p.purchasable) || packState.packs[1] || packState.packs[0]).id
+  renderPacks()
+}
+function renderPacks() {
+  const { packs } = packState
+  $('#pack-cards').innerHTML = packs.map((p) => {
+    const featured = p.id === 'intermediate', sel = p.id === selectedPack
+    const note = p.available === 0 ? 'No clips added yet' : !p.purchasable ? `Stocking: ${p.available} of ${p.clips} clips` : 'Premade, vertical 9:16'
+    return `<div data-pack="${p.id}" class="cursor-pointer rounded-3xl border p-6 text-center ${featured ? 'border-brand/50 bg-brand-soft' : 'border-line bg-white'} ${sel ? 'ring-2 ring-ink/70' : ''}">
+      <p class="text-sm font-semibold text-brand-deep">${p.name}</p>
+      <p class="mt-1 text-5xl font-extrabold">${money(p.price_cents)}</p>
+      <p class="mt-2 text-sm font-semibold">${p.clips} clips</p>
+      <p class="mt-1 text-xs text-muted">${note}</p>
+      <button data-unlock="${p.id}" ${p.unlocked || !p.purchasable ? 'disabled' : ''} class="mt-5 w-full rounded-full bg-brand px-6 py-3 text-sm font-semibold transition hover:brightness-105 disabled:bg-ink disabled:text-white disabled:opacity-90">${p.unlocked ? `${p.name} unlocked` : p.purchasable ? `Unlock ${p.name}` : 'Not available yet'}</button>
+      
+    </div>`
+  }).join('')
+  $$('[data-pack]').forEach((el) => (el.onclick = (e) => { if (e.target.closest('button')) return; selectedPack = el.dataset.pack; renderPacks() }))
+  $$('[data-unlock]').forEach((b) => (b.onclick = () => unlockPack(b.dataset.unlock)))
+  renderPackGrid()
+}
+async function unlockPack(id) {
+  const msg = $('#pack-msg'); selectedPack = id; msg.textContent = ''
+  if (!$('#ack').checked) { msg.textContent = 'Please tick the box to confirm that you understand all digital clip sales are final.'; renderPacks(); return }
+  const r = await fetch(`/api/packs/${id}/checkout`, { method: 'POST', body: new URLSearchParams({ ack: '1' }) })
+  const body = await r.json().catch(() => ({}))
+  if (!r.ok) { msg.textContent = typeof body.detail === 'string' ? body.detail : 'Could not start checkout. Please try again.'; if (r.status === 400 && /email/i.test(msg.textContent)) { msg.textContent = ''; openBuy('Add your email, then pick your pack again.') } return }
+  location.href = body.url
+}
+function renderPackGrid() {
+  const p = packState.packs.find((x) => x.id === selectedPack), head = $('#pack-head'), grid = $('#pack-grid')
+  if (!p) return
+  if (p.available === 0) {
+    head.innerHTML = `<p class="rounded-2xl bg-[#faf5f1] p-5 text-center text-sm text-ink/60">No clips have been added to the ${p.name} pack yet. Check back soon.</p>`; grid.innerHTML = ''; return
+  }
+  if (p.unlocked) {
+    head.innerHTML = `<div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm font-semibold">${p.name} pack · ${p.available} clips unlocked</p><a href="/api/packs/${p.id}/zip" class="rounded-full bg-brand px-4 py-2 text-xs font-semibold hover:brightness-105">Download all (.zip)</a></div>`
+    grid.innerHTML = Array.from({ length: p.available }, (_, i) => `
+      <figure><div data-play="${p.id}/${i}" class="relative aspect-[9/16] cursor-pointer overflow-hidden rounded-2xl border-4 border-ink bg-ink">
+        <img loading="lazy" src="/api/packs/${p.id}/thumb/${i}?clear=1" alt="" class="size-full object-cover" />
+        <span class="absolute inset-x-0 bottom-3 flex justify-center"><span class="grid size-9 place-items-center rounded-full bg-black/50 text-white">${play}</span></span></div>
+        <figcaption class="mt-2 text-sm font-semibold">Clip ${String(i + 1).padStart(2, '0')}</figcaption>
+        <a href="/api/packs/${p.id}/clips/${i}?download=1" class="text-xs font-semibold text-brand-deep underline">Download</a></figure>`).join('')
+    $$('[data-play]', grid).forEach((el) => (el.onclick = () => {
+      const [id, i] = el.dataset.play.split('/'); el.onclick = null
+      el.innerHTML = `<video src="/api/packs/${id}/clips/${i}" controls autoplay playsinline class="size-full object-cover"></video>`
+    }))
+  } else {
+    head.innerHTML = `<p class="text-center text-xs text-muted">Previews of the ${p.name} pack. Unlock it for the full ${p.clips} clips.</p>`
+    grid.innerHTML = Array.from({ length: p.preview_count }, (_, i) => `
+      <figure><div class="relative aspect-[9/16] overflow-hidden rounded-2xl border-4 border-ink bg-gradient-to-b ${grads[i % grads.length]}">
+        <img loading="lazy" src="/api/packs/${p.id}/thumb/${i}" alt="" class="absolute inset-0 size-full object-cover" /><div class="absolute inset-0 bg-ink/50 backdrop-blur-sm"></div>
+        <span class="absolute inset-x-0 bottom-3 flex justify-center"><span class="flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1 text-[11px] font-semibold"><svg viewBox="0 0 24 24" class="size-3" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>Preview locked</span></span></div>
+        <figcaption class="mt-2 text-sm font-semibold">Clip ${String(i + 1).padStart(2, '0')}</figcaption><span class="text-xs text-muted">Locked</span></figure>`).join('')
+  }
+}
+
+/* ============ Routing ============ */
+function route() {
+  const app = location.hash === '#/app'
+  $('#landing').hidden = app; $('#dashboard').hidden = !app
+  if (app) {
+    if (!dashBuilt) { renderDashboard(); dashBuilt = true } else { renderJobs() }
+    renderAccount()
+    refreshJobs(false); window.scrollTo(0, 0)
+  } else if (location.hash === '' || location.hash === '#') window.scrollTo(0, 0)
+}
+window.addEventListener('hashchange', route)
+
+;(async function init() {
+  try { cfg = { ...cfg, ...(await (await fetch('/api/config')).json()) } } catch {}
+  await loadMe()
+  renderLanding()
+  const params = new URLSearchParams(location.search), unlocked = params.get('unlocked')
+  route()
+  if (params.get('paid') && me) { history.replaceState({}, '', '/' + location.hash); waitForUpgrade() }
+  if (unlocked) {
+    history.replaceState({}, '', '/' + location.hash)
+    if (location.hash === '#/app') { toast(`Unlocked. Your ${unlocked} pack is ready to download.`); selectedPack = unlocked; setTimeout(() => $('#premade')?.scrollIntoView(), 400) }
+  }
+  const k = location.pathname.slice(1); if (policies[k]) openPolicy(k, false)
+})()
+</script>
+</body>
+</html>
