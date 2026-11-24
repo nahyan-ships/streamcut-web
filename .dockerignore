@@ -1,0 +1,8 @@
+.venv
+data
+__pycache__
+*.pyc
+recordings
+clips
+.git
+.env

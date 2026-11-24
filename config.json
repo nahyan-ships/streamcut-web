@@ -1,0 +1,12 @@
+{
+    "channel":  "",
+    "bucket_seconds":  10,
+    "baseline_buckets":  30,
+    "spike_multiplier":  1.5,
+    "min_messages":  6,
+    "cooldown_seconds":  90,
+    "clip_length":  30,
+    "pre_roll_seconds":  20,
+    "chat_offset_seconds":  0,
+    "whisper_model":  "small"
+}

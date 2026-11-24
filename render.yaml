@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: streamcut
+    runtime: docker
+    plan: standard         # 2 GB. The caption model plus ffmpeg runs out of memory on 512 MB plans, which shows up as 502s
+    healthCheckPath: /healthz
+    envVars:
+      - key: ACCESS_CODE   # set a value in the dashboard to stop strangers using your CPU
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: "500"
+      - key: JOB_TTL_HOURS
+        value: "6"
+      - key: SECRET_KEY     # signs the account cookie; set a long random value
+        generateValue: true
+      - key: PUBLIC_BASE_URL  # e.g. https://streamcut.onrender.com
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: DATA_DIR         # accounts database lives here: mount a persistent disk and point this at it
+        value: /var/data
+      - key: PACKS_DIR        # point at a persistent disk if packs are large
+        value: premade_packs
+      # Whop: see .env.example for the full list (WHOP_WEBHOOK_SECRET, WHOP_CHECKOUT_URL_*, WHOP_IDS_*)
+      - key: WHOP_WEBHOOK_SECRET
+        sync: false
+      - key: WHOP_CHECKOUT_URL_PRO
+        sync: false
+      - key: WHOP_IDS_PRO
+        sync: false

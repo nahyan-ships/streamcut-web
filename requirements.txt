@@ -1,0 +1,13 @@
+# --- your existing clipper dependencies (unchanged) ---
+streamlink>=8,<9
+faster-whisper>=1.1,<2
+# faster-whisper 1.x passes metadata_errors to av.open.
+av>=11,<17
+
+# --- web app ---
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+python-multipart>=0.0.9
+numpy>=1.26
+# Used only for the "paste a link" tab
+yt-dlp
